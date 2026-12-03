@@ -28,10 +28,10 @@ function place(s, ps) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
-const RAIL_CELL = 32;
+const RAIL_CELL = 42;
 // Give names and branches a readable minimum when there are no badges.
 const SIDE_MIN = 48;
-const railCell = (el) => h_flex().flex_none().justify_center().child(el);
+const railCell = (el) => h_flex().w_full().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
@@ -70,13 +70,13 @@ function spaceStatuses(all) {
   return statuses;
 }
 
-function statusBadge(id, status, t) {
+function statusBadge(id, status, t, size = 14) {
   const mark = status === "working"
-    ? svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)
+    ? svg("mods/workspace-chrome/spinner.svg").size(size - 2).text_color(t.working).spin(900)
     : status === "blocked"
-      ? div().size(14).rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!")
-      : div().size(7).rounded(4).bg(t.done);
-  return h_flex().id(`space-status-${id}`).size(14).flex_none().items_center().justify_center()
+      ? div().size(size).rounded(4).bg(t.blocked + "26").text_size(size * 0.75).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!")
+      : div().size(size / 2).rounded(4).bg(t.done);
+  return h_flex().id(`space-status-${id}`).size(size).flex_none().items_center().justify_center()
     .tooltip(STATUS_LABEL[status]).child(mark);
 }
 
@@ -434,7 +434,7 @@ export default class Spaces extends View {
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(collapsed, el => el.relative().mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -443,6 +443,7 @@ export default class Spaces extends View {
           cx.notify();
         })
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
+          .when(collapsed, el => el.absolute().left(2))
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
@@ -585,21 +586,25 @@ export default class Spaces extends View {
   }
 
   compact({ w, i, g, kids, folded, active, status, dirty }, t) {
-    const hasBadges = Boolean(status) || dirty;
     return railCell(h_flex()
       .id(`space-${w.id}`)
-      .relative()
       .w(RAIL_CELL)
       .h(26)
       .rounded(6)
-      .justify_center()
       .items_center()
-      .when(active, (el) => el.bg(t.selected))
-      .when(!active, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(active, el => el.bg(t.selected).font_semibold())
+      .when(!active, el => el.hover(s => s.bg(t.hover)))
+      .cursor_pointer()
+      .tooltip(w.name)
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().when(hasBadges, el => el.mt(6)).text_color(active ? t.foreground : t.muted).child(String(i + 1)))
-      .when(hasBadges, el => el.child(rowBadges(w.id, status, dirty, t).absolute().right(-4).top(-3)))
-      .when(Boolean(kids), el => el.child(this.worktreeToggle(w, g.repo, folded, t).absolute().left(-6).top(2))));
+      .on_mouse_down("right", () => this.menu(w))
+      .child((kids ? this.worktreeToggle(w, g.repo, folded, t).h(24) : div()).w(12).flex_none())
+      .child(div().flex_1().min_w(0).text_center().whitespace_nowrap().text_size(i < 99 ? 12 : 9)
+        .text_color(active ? t.foreground : t.muted).child(String(i + 1)))
+      .child(v_flex().w(12).flex_none().gap(2).items_center().justify_center()
+        .when(Boolean(status), el => el.child(statusBadge(w.id, status, t, 12)))
+        .when(dirty, el => el.child(div().id(`space-git-${w.id}`).size(5).rounded(1).bg(t.ansi3)
+          .tooltip("Uncommitted Git changes")))));
   }
 
   render() {
@@ -630,8 +635,10 @@ export default class Spaces extends View {
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .when(collapsed, el => el.tooltip("New space"))
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(collapsed ? 4 : 14)
+        .overflow_y_scrollbar().mode(collapsed ? "scrolling" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })

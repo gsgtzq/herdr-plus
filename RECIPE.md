@@ -7,6 +7,7 @@ The stock Herdr workspace with foldable worktrees, change and agent badges in Sp
 ## What you see
 
 The 268 px sidebar has the normal Herdr chrome, Spaces above Agents, and the normal footer. Top-level avatars align in one column; a chevron sits to their left only for projects with nested worktrees. Nested rows are 28 px high with an indented branch icon; parent rows are 30 px. Git details and badges sit at the right edge. On the right, the normal tabs, terminal panes, Files and Changes panels sit above a 28 px status bar. Added and deleted line counts use the theme’s green and red, just after the agent count. Both mods follow the active Herdr theme.
+When the sidebar is narrow, Spaces and Agents use the same centered numbered rows. Worktree chevrons sit on the left; status and Git changes stay on the right. Hover for the name, or use the button below the Agents list to expand the sidebar.
 The machine name is followed by a compact CPU bar history and memory progress bar, each with its current percentage.
 
 ## How it behaves
@@ -44,3 +45,4 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 4. On macOS or Linux, the bar shows CPU and memory percentages beside the machine name. Hover for the host details; change machines and verify old samples do not carry over.
 5. Create a new branch from a selected base, then create a separate worktree for an existing local branch. The latter leaves the list of branches unchanged and will not force-checkout an occupied branch.
 6. Open agents in a project and two splits of a worktree. Project mode shows one row per agent, folds the project or worktree independently, and switches back to the other Agents views.
+8. Collapse the sidebar. Two-digit Space and Agent numbers stay centered, a dirty working Space shows both marks inside its row, and worktree folding and the sidebar expand button still work.

@@ -19,6 +19,7 @@ function find(node, id) {
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+const RAIL_CELL = 42;
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
@@ -217,14 +218,34 @@ export default class Agents extends View {
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
-  status(t, a, compact = false) {
+  status(t, a, compact = false, size = 14) {
     const color = t[a.status] ?? t.dim;
-    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(size - 2).mx(1).flex_none().text_color(t.working).spin(900);
+    if (a.status === "blocked" && compact) return div().size(size).flex_none().rounded(4).bg(t.blocked + "26").text_size(size * 0.75).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
-    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+    if (a.status === "idle") return div().size(size / 2).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+    return div().size(size / 2).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+  }
+
+  railRow(a, i, label, t) {
+    const name = label && !/^\d+$/.test(label) ? label : a.program?.name;
+    return h_flex().w_full().flex_none().justify_center().child(h_flex()
+      .id(`ag-${a.address}`)
+      .w(RAIL_CELL)
+      .h(26)
+      .rounded(6)
+      .items_center()
+      .when(a.focused, el => el.bg(t.selected).font_semibold())
+      .hover(s => s.bg(t.hover))
+      .cursor_pointer()
+      .tooltip([a.space_name, name, SECTION[RANK[a.status]]].filter(Boolean).join(" · ") || a.address)
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .child(h_flex().w(12).flex_none().justify_center().text_color(t.dim)
+        .when(a.pinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(9))))
+      .child(div().flex_1().min_w(0).text_center().whitespace_nowrap().text_size(i < 99 ? 12 : 9)
+        .text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
+      .child(h_flex().w(12).flex_none().items_center().justify_center().child(this.status(t, a, true, 12))));
   }
 
   render(cx) {
@@ -263,9 +284,9 @@ export default class Agents extends View {
       ? projects.flatMap(g => g.spaces.flatMap(s => s.agents.filter(a => a.pane).map(a => a.address)))
       : list.map(a => a.address));
 
-    const withKids = (a, i) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
-      const r = row(a, i, subs);
+    const withKids = (a) => {
+      const subs = this.tree(all, a.address);
+      const r = row(a, subs);
       if (this.folded.has(a.address)) return [r];
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
     };
@@ -327,24 +348,11 @@ export default class Agents extends View {
       }
     }
 
-    const row = (a, i, subs = [], indent = 8) => {
+    const row = (a, subs = [], indent = 8) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-      if (collapsed) {
-        return h_flex()
-          .id(`ag-${a.address}`)
-          .h(26)
-          .px(8)
-          .flex_none()
-          .items_center()
-          .gap(4)
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
-      }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
@@ -406,7 +414,7 @@ export default class Agents extends View {
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
-    for (const a of projects ? [] : rest) {
+    for (const a of collapsed || projects ? [] : rest) {
       const r = rankOf(a) || RANK.idle;
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
@@ -441,7 +449,7 @@ export default class Agents extends View {
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
     const rows = projects ? projectRows(projects, this.foldedProjects, t, {
-      agent: (a, indent) => row(a, 0, [], indent),
+      agent: (a, indent) => row(a, [], indent),
       status: status => this.status(t, { status }, true),
       toggle: (id, cx) => {
         if (!this.foldedProjects.delete(id)) this.foldedProjects.add(id);
@@ -449,7 +457,7 @@ export default class Agents extends View {
         cx.notify();
       },
     }) : collapsed
-      ? list.flatMap(withKids)
+      ? list.map((a, i) => this.railRow(a, i, label(a), t))
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
     return v_flex()
@@ -485,23 +493,14 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
-      .when(collapsed, (el) =>
-        el.child(
-          h_flex()
-            .h(28)
-            .items_center()
-            .justify_center()
-            .child(
-              div()
-                .id("collapse")
-                .text_size(13)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(toggleSidebar)
-                .child("»"),
-            ),
-        ),
-      );
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8)
+        .when(collapsed, el => el.py(4))
+        .overflow_y_scrollbar().mode(collapsed ? "scrolling" : "always").children(rows))
+      .when(collapsed, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
+        .child(h_flex().id("collapse").w(RAIL_CELL).h(24).rounded(6).items_center().justify_center()
+          .text_color(t.muted).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Expand sidebar")
+          .on_click(toggleSidebar)
+          .child(svg("mods/workspace-chrome/sidebar.svg").size(14)))));
   }
 }
