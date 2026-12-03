@@ -5,6 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, focused, exec, checking, theme, run, window, keys, setBadge } from "herdr";
 import { HostUsage } from "./host-usage.js";
+import { CompletionNotifications } from "./completion-notifications.js";
 
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 // An unborn branch has no HEAD, so compare against Git's canonical empty tree.
@@ -45,6 +46,7 @@ export default class WorkspaceStatus extends View {
     this.loading = false;
     if (checking()) return;
     this.hostUsage = new HostUsage(cx);
+    this.completions = new CompletionNotifications();
     cx.timer.every(5000, cx => { if (window()?.active) this.refresh(cx); });
   }
 
@@ -122,6 +124,7 @@ export default class WorkspaceStatus extends View {
     const usage = this.hostUsage?.render(t);
     const list = agents();
     this.updateDockBadge(list);
+    this.completions?.update(list, cx);
     const needs = list.filter(a => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)

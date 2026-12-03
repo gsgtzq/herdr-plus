@@ -19,6 +19,8 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 - The status bar follows the focused terminal, including the directory scope. It hides counts when no tracked text lines have changed, or when there is no Git checkout.
 - Usage follows the machine named in the status bar. The CPU history keeps 16 one-second snapshots, sampled every three seconds while the window is active. Memory shows the latest sample. Hover over either meter for logical core count, load averages, memory totals, home filesystem space and uptime.
 - On macOS, the Herdr Dock icon shows a red count of unread blocked or finished agents. Focusing a terminal in the active window clears only that terminal’s alert. A new blocked or finished episode can count again; leaving the layout clears its badge.
+- A tracked agent finishing a turn posts a system notification on the computer running Herdr, even if its terminal is remote or in focus. The title names the agent; the body is a single line of plain text from its completion message or recent terminal output. Previously finished agents are not replayed on layout load.
+- Clicking the system notification raises (or opens) Herdr and focuses the exact agent, using its full local or remote address. If the terminal no longer exists, Herdr opens without switching to another agent.
 
 ## Built from
 
@@ -29,6 +31,7 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 - `mods/workspace-git-status` uses `focused()` to run a read-only, directory-scoped `git diff --numstat` on the terminal’s machine. It updates on focus or directory change and polls every five seconds while the window is active. Neither mod adds external network calls.
 - `host-usage.js` runs one read-only shell probe through `exec` on the displayed machine per sample. It uses `iostat` and `vm_stat` on macOS, `/proc` on Linux, and `df` for home filesystem space. No installer, background daemon, or external service is needed.
 - The status bar also uses `agents()` and `focused()` to track attention by terminal address and state sequence, and calls `setBadge()` only when the count changes. Keep previously observed completions until the individual terminal gets focus, even if Herdr marks all visible splits idle on tab entry.
+- `completion-notifications.js` reads live terminal states and turn counters. It uses the reported message when available, otherwise `hc read` for recent output. `notification-click.sh` uses terminal-notifier’s click command on macOS and listens for the default `notify-send` action on Linux. `notification-click.ps1` posts a WinRT toast whose URI targets a per-user, per-profile Windows handler. All three routes use `herdr-app do agent.focus` and the app launcher for the originating Herdr home. No output is sent to a summary service.
 
 ## Watch out
 
@@ -36,6 +39,7 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 - The amber square includes untracked files; line counts exclude untracked files, binary changes, and changes outside the terminal’s directory. The status bar compares the working tree with `HEAD` (or an empty tree before the first commit), not two diff totals added together.
 - Uses the desktop app’s JavaScript mod API, not the Herdr TUI. Reuses the shipped `workspace-chrome` assets; don’t copy the full app defaults into the package.
 - Usage is shown only for macOS and Linux machines that return a complete CPU and memory sample. Switching machines clears the graph rather than mixing hosts.
+- System banners depend on OS notification settings. macOS needs `terminal-notifier` with notification permission. Linux needs `notify-send` (libnotify 0.8+) and a desktop notification service that supports actions. Windows writes a per-user protocol handler under `HKCU\Software\Classes`. Plain-text excerpts can appear in the OS notification history; avoid exposing sensitive output through notification previews.
 
 ## Done when
 
@@ -45,4 +49,5 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 4. On macOS or Linux, the bar shows CPU and memory percentages beside the machine name. Hover for the host details; change machines and verify old samples do not carry over.
 5. Create a new branch from a selected base, then create a separate worktree for an existing local branch. The latter leaves the list of branches unchanged and will not force-checkout an occupied branch.
 6. Open agents in a project and two splits of a worktree. Project mode shows one row per agent, folds the project or worktree independently, and switches back to the other Agents views.
+7. Finish two agent turns in different tabs. Each system notification should name its agent and show a single-line plain-text excerpt. Clicking each notification should raise Herdr and select only that agent, regardless of the current tab.
 8. Collapse the sidebar. Two-digit Space and Agent numbers stay centered, a dirty working Space shows both marks inside its row, and worktree folding and the sidebar expand button still work.

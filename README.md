@@ -16,6 +16,7 @@ A community layout for [Herdr Desktop](https://herdr.dev/). It keeps the default
 | **Live line counts** | Green `+` and red `−` show tracked text changes against `HEAD` under the focused terminal’s current directory, including staged and unstaged edits. |
 | **Machine usage** | The status bar follows the active workspace’s machine (macOS or Linux). It shows one-second CPU snapshots every three seconds while the window is active, plus the latest memory usage. Hover for CPU load, memory totals, home disk space, and uptime. |
 | **macOS Dock badge** | Counts blocked or finished agents you haven't viewed. Focus each agent’s terminal to clear its alert without clearing the others. |
+| **Completion notifications** | Desktop alerts show the agent name and a plain-text excerpt from its final output. Click the alert to open Herdr at that agent, including agents on remote machines. |
 
 ## Feature close-ups
 
@@ -54,5 +55,7 @@ herdr-app do layout.switch --name herdr-plus
 ```
 
 Back up any files you already have with these same names before copying. To switch back: `herdr-app do layout.switch --name main`.
+
+For clickable system notifications: on macOS, `brew install terminal-notifier` and allow **terminal-notifier** in System Settings → Notifications. On Linux, install `notify-send` (libnotify 0.8+) and use a desktop notification service that supports actions. On Windows, Herdr Plus registers a per-user link handler for its toasts. Notifications sent before this version can’t take you to an agent.
 
 [Build recipe](RECIPE.md) · [Apache 2.0](LICENSE) · [Upstream attribution](NOTICE)
