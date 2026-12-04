@@ -1,4 +1,5 @@
 {
   "place": "none",
-  "title": "New worktree from branch"
+  "title": "New worktree from branch",
+  "overlay": { "kind": "dialog", "width": 480, "height": 418 }
 }

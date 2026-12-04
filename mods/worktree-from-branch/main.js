@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, home, panes, props, readTextFile, run, spaces, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, home, panes, props, readTextFile, run, spaces, theme } from "herdr";
 
 async function git(cwd, on, args, timeout) {
   const r = await exec("git", args, { cwd, on, ...(timeout === undefined ? {} : { timeout }) });
@@ -45,12 +45,15 @@ const errorText = e => e.message || String(e);
 
 export default class WorktreeFromBranch extends View {
   init(_props, cx) {
-    this.existing = props()?.mode === "existing";
+    const { mode, space: source } = props() ?? {};
+    this.fromShortcut = mode === undefined;
+    this.existing = mode === "existing";
     this.filter = InputState.new({ placeholder: this.existing ? "Filter local branches" : "Filter local and remote branches" });
     if (!this.existing) this.name = InputState.new({ placeholder: "New branch name" });
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
-    this.handle.focus();
+    if (this.fromShortcut) this.name.focus();
+    else this.handle.focus();
     this.refs = null;
     this.selected = null;
     this.at = 0;
@@ -65,38 +68,48 @@ export default class WorktreeFromBranch extends View {
     this.filter.on("focus", (_, cx) => { this.filterFocused = true; cx.notify(); });
     this.filter.on("blur", (_, cx) => { this.filterFocused = false; cx.notify(); });
     this.filter.on("submit", (_, cx) => this.choose(this.matches()[this.at], cx));
-    this.name?.on("change", (_, cx) => { this.error = ""; cx.notify(); });
+    this.name?.on("change", (_, cx) => { if (this.destination) this.error = ""; cx.notify(); });
     this.name?.on("submit", (_, cx) => this.create(cx));
     if (checking()) return;
+    const focus = this.fromShortcut ? focused() : null;
+    const space = spaces().find(s => s.id === (this.fromShortcut ? focus?.space : source));
+    this.cwd = focus?.cwd;
+    this.on = space?.machine ?? null;
+    if (!this.fromShortcut && space) {
+      const tabs = new Set(space.tabs.map(t => t.id));
+      this.cwd = panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
+    }
     cx.spawn(async cx => {
       try {
-        const space = spaces().find(s => s.id === props()?.space);
+        if (this.fromShortcut && !this.cwd) throw new Error("Focus a terminal in a Git checkout first.");
         if (!space) throw new Error("The source workspace is no longer open.");
-        const tabs = new Set(space.tabs.map(t => t.id));
-        const cwd = panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
+        const cwd = this.cwd;
         if (!cwd) throw new Error("The source workspace has no checkout directory.");
-        this.cwd = cwd;
-        this.on = space.machine ?? null;
         const [refs, common, root] = await Promise.all([
-          git(cwd, this.on, ["for-each-ref", "--format=%(refname)%09%(symref)%09%(if)%(worktreepath)%(then)checked-out%(end)", "refs/heads", ...(this.existing ? [] : ["refs/remotes"])]),
+          git(cwd, this.on, ["for-each-ref", "--format=%(refname)%09%(symref)%09%(if)%(worktreepath)%(then)checked-out%(end)%09%(HEAD)", "refs/heads", ...(this.existing ? [] : ["refs/remotes"])]),
           git(cwd, this.on, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
           worktreeRoot(this.on),
         ]);
-        this.destination = `${root}/${common.replace(/\/\.git$/, "").split("/").pop()}`;
         this.refs = refs.split("\n").flatMap(line => {
-          const [ref, symbolic, occupied] = line.split("\t");
+          const [ref, symbolic, occupied, head] = line.split("\t");
           const match = /^refs\/(heads|remotes)\/(.+)$/.exec(ref);
-          return match && !symbolic ? [{ ref, name: match[2], remote: match[1] === "remotes", occupied: occupied === "checked-out" }] : [];
+          if (!match || symbolic) return [];
+          const branch = { ref, name: match[2], remote: match[1] === "remotes", occupied: occupied === "checked-out" };
+          if (this.fromShortcut && head === "*") this.selected = branch;
+          return [branch];
         });
+        this.destination = `${root}/${common.replace(/\/\.git$/, "").split("/").pop()}`;
         cx.notify();
-        cx.timer.after(100, () => this.filter.focus());
+        if (this.selected) this.scroll.scroll_to_item(this.refs.indexOf(this.selected));
+        if (!this.fromShortcut) cx.timer.after(100, () => this.filter.focus());
       } catch (e) { this.error = errorText(e); cx.notify(); }
     });
   }
 
   matches() {
+    if (!this.refs) return [];
     const query = this.filter.value().trim().toLowerCase();
-    return (this.refs ?? []).filter(r => r.name.toLowerCase().includes(query));
+    return this.refs.filter(r => r.name.toLowerCase().includes(query));
   }
 
   choose(branch, cx) {
@@ -143,6 +156,11 @@ export default class WorktreeFromBranch extends View {
       .text_color(enabled ? t.foreground : t.dim).bg(t.raised)
       .when(enabled, el => el.cursor_pointer().hover(s => s.bg(t.selected)).on_click(action)).child(label);
     return v_flex().id("worktree-from-branch").track_focus(this.handle).size_full().p(16).gap(9).bg(t.popover).text_size(13)
+      .when(this.fromShortcut, el => el.on_size_change(() => {
+        if (this.nameMounted) return;
+        this.nameMounted = true;
+        this.name.focus();
+      }))
       .on_key_down((e, cx) => {
         if (!rows.length || !this.filterFocused || !["up", "down"].includes(e.key)) return;
         this.at = (this.at + (e.key === "down" ? 1 : rows.length - 1)) % rows.length;
@@ -151,7 +169,8 @@ export default class WorktreeFromBranch extends View {
         cx.notify();
       })
       .child(div().font_semibold().text_color(t.foreground).child(this.existing ? "Checkout existing branch" : "New branch and worktree"))
-      .child(div().text_color(t.muted).child(this.existing ? "Create a worktree without creating a branch." : "Create a branch from the selected base, then open it in a new worktree."))
+      .child(div().truncate().text_color(t.muted).child(this.existing ? "Create a worktree without creating a branch."
+        : this.cwd ? `Directory: ${this.cwd}` : "Create a branch from the selected base, then open it in a new worktree."))
       .when(this.refs === null && !this.error, el => el.child(div().text_color(t.muted).child("Loading branches…")))
       .when(this.refs !== null, el => el
         .child(input(this.filter))
@@ -165,8 +184,8 @@ export default class WorktreeFromBranch extends View {
         .child(div().truncate().text_color(t.muted).child(this.selected
           ? (this.existing ? `Branch: ${this.selected.name}` : `Base: ${this.selected.name}`)
           : this.existing ? "Select a local branch" : "Select the starting branch for the new branch"))
-        .when(occupied, pane => pane.child(div().text_color(t.blocked).child("This branch is already checked out. Use Open worktree to open its checkout.")))
-        .when(!this.existing, pane => pane.child(input(this.name))))
+        .when(occupied, pane => pane.child(div().text_color(t.blocked).child("This branch is already checked out. Use Open worktree to open its checkout."))))
+      .when(!this.existing, pane => pane.child(input(this.name)))
       .when(Boolean(this.error), el => el.child(div().max_h(44).overflow_y_scroll().text_size(12).text_color(t.blocked).child(this.error)))
       .child(div().flex_1().min_h(0))
       .child(h_flex().gap(8).justify_end()

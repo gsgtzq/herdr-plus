@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, focused, exec, checking, theme, window, setBadge } from "herdr";
+import { spaces, agents, focused, exec, checking, theme, window, setBadge, nextCommand, openOverlay, notify } from "herdr";
 import { HostUsage } from "./host-usage.js";
 import { CompletionNotifications } from "./completion-notifications.js";
 
@@ -48,6 +48,14 @@ export default class WorkspaceStatus extends View {
     this.hostUsage = new HostUsage(cx);
     this.completions = new CompletionNotifications();
     cx.timer.every(5000, cx => { if (window()?.active) this.refresh(cx); });
+    cx.spawn(async () => {
+      for (;;) {
+        if (await nextCommand() !== "remove-worktree") continue;
+        const space = focused()?.space;
+        if (space) openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space, action: "remove" } });
+        else notify({ title: "Select a worktree space first." });
+      }
+    });
   }
 
   updateDockBadge(list) {

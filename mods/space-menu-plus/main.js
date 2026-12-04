@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, exec, checking, shared, setShared } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, exec, checking, shared, setShared, window } from "herdr";
 
 const PALETTE = [
   ["ansi6", "Cyan"], ["ansi3", "Yellow"], ["ansi4", "Blue"],
@@ -31,11 +31,11 @@ function items(id, git) {
   return [
     ["Rename", "space.rename", { id }],
     ...(git ? [
-      ["New branch and worktree…", "worktree", { space: id, action: "new-branch" }],
+      ["New branch and worktree…", "worktree", { space: id, action: "new-branch" }, "mod.open:worktree-from-branch"],
       ["Checkout existing branch…", "worktree", { space: id, action: "existing" }],
       ["Open worktree", "worktree", { space: id, action: "open" }],
     ] : []),
-    ...(git === "linked" ? [["Remove worktree", "worktree", { space: id, action: "remove" }]] : []),
+    ...(git === "linked" ? [["Remove worktree", "worktree", { space: id, action: "remove" }, "workspace-git-status.remove-worktree"]] : []),
     ["Color", "color"],
     ["Close", "space.close", { id }],
   ];
@@ -49,10 +49,15 @@ function menuIcon(command) {
     : command === "color" ? "circle-check" : "git-branch", 14);
 }
 
-// The key bound to a command, for the hint on the right.
-function shortcut(name) {
-  const k = keys().find(b => b.section === "global" && b.action === name);
-  return k ? k.keys : "";
+function shortcut(action, bindings, section, mac) {
+  const binding = bindings.find(b => b.section === section && b.action === action)
+    ?? bindings.find(b => b.section === "global" && b.action === action);
+  if (!binding) return "";
+  const modifiers = mac
+    ? { secondary: "⌘", cmd: "⌘", super: "⌘", win: "⌘", ctrl: "⌃", shift: "⇧", alt: "⌥", fn: "Fn" }
+    : { secondary: "Ctrl", cmd: "Super", super: "Super", win: "Super", ctrl: "Ctrl", shift: "Shift", alt: "Alt", fn: "Fn" };
+  return binding.keys.split(/\s+/).map(stroke => stroke.split("-")
+    .map(key => modifiers[key.toLowerCase()] ?? key.toUpperCase()).join(mac ? "" : "+")).join(", ");
 }
 
 export default class Menu extends View {
@@ -111,6 +116,9 @@ export default class Menu extends View {
     const { space, overlay } = props() ?? {};
     const list = items(space, this.git);
     const at = list.findIndex(it => itemId(it) === this.active);
+    const bindings = keys();
+    const section = `layout:${shared("layout")}`;
+    const mac = window()?.platform === "macos";
     return v_flex()
       .id("menu")
       .track_focus(this.handle)
@@ -139,15 +147,15 @@ export default class Menu extends View {
         cx.notify();
       })
       .children(list.map((it, i) => {
-        const command = it[1];
-        const hint = command !== "color" && shortcut(command);
+        const [label, command, , action = command] = it;
+        const hint = command !== "color" && shortcut(action, bindings, section, mac);
         return v_flex().flex_none()
           .when(command === "space.close", el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
           .child(h_flex().id(`mi-${itemId(it)}`).h(31).px(8).gap(9).rounded(7).items_center()
             .text_color(t.foreground).when(i === at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
             .on_click((_e, cx) => { this.choose(it); cx.notify(); })
             .child(menuIcon(command).text_color(t.muted))
-            .child(div().flex_1().truncate().child(it[0]))
+            .child(div().flex_1().truncate().child(label))
             .when(Boolean(hint), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(hint)))
             .when(command === "color", el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim))))
           .when(command === "color" && this.colors, el => el.child(this.swatches(t, space)));

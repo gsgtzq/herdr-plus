@@ -1,0 +1,6 @@
+{
+  "layout:herdr-plus": {
+    "secondary-shift-n": "mod.open:worktree-from-branch",
+    "secondary-shift-r": "workspace-git-status.remove-worktree"
+  }
+}

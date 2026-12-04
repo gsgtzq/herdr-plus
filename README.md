@@ -20,6 +20,15 @@ A community layout for [Herdr Desktop](https://herdr.dev/). It builds on Herdr�
 
 Under **Settings → Look**, change pane gaps, choose whether the sidebar button folds or hides the sidebar, switch Space marks between color and letter, or choose whether agent helpers start folded.
 
+With the [Herdr Plus key bindings](keys.json) installed, use these shortcuts in the Plus layout. The Space context menu shows the keys for your platform.
+
+| Action | macOS | Windows / Linux |
+|---|---|---|
+| New branch and worktree | `⌘⇧N` | `Ctrl+Shift+N` |
+| Remove worktree | `⌘⇧R` | `Ctrl+Shift+R` |
+
+The new-worktree shortcut uses the focused terminal’s directory, preselects its current branch, and focuses the new branch name. You can still choose another base. The remove shortcut opens a confirmation for the current Space; it doesn’t delete the branch or remove the main checkout.
+
 ## Feature close-ups
 
 ![Atlas contains the Planner agent and a Checkout worktree with two separate agent rows. Studio is a separate project.](screenshots/agents-by-project.png)
@@ -57,6 +66,8 @@ herdr-app do layout.switch --name herdr-plus
 ```
 
 Back up any files you already have with these same names before copying. To switch back: `herdr-app do layout.switch --name main`.
+
+To enable the shortcuts, merge the `layout:herdr-plus` section from the repository’s [`keys.json`](keys.json) into the app’s `keys.json`. Keep your other bindings and resolve any conflicting keys before saving.
 
 For clickable system notifications: on macOS, `brew install terminal-notifier` and allow **terminal-notifier** in System Settings → Notifications. On Linux, install `notify-send` (libnotify 0.8+) and use a desktop notification service that supports actions. On Windows, Herdr Plus registers a per-user link handler for its toasts. Notifications sent before this version can’t take you to an agent.
 
