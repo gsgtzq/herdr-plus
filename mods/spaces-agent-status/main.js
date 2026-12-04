@@ -615,7 +615,7 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .pl(tree ? 22 : kids ? 12 : 0)
+          .pl(tree ? 22 : 12)
           .child(mark)
           .child(div().flex_initial().min_w(minTextWidth).truncate().text_color(active ? t.foreground : t.muted)
             .child((tree && !letters ? w.name : label) || w.name))
