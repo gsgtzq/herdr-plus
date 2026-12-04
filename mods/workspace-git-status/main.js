@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, focused, exec, checking, theme, run, window, keys, setBadge } from "herdr";
+import { spaces, agents, focused, exec, checking, theme, window, setBadge } from "herdr";
 import { HostUsage } from "./host-usage.js";
 import { CompletionNotifications } from "./completion-notifications.js";
 
@@ -105,17 +105,6 @@ export default class WorkspaceStatus extends View {
     this.refresh(cx);
   }
 
-  // The palette key as actually bound, not a hardcoded one; without a
-  // binding the hint stays useful ("commands") instead of lying.
-  hint(t) {
-    const mac = window()?.platform === "macos";
-    const mod = { cmd: mac ? "⌘" : "Ctrl+", ctrl: mac ? "⌃" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+", option: mac ? "⌥" : "Alt+" };
-    const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
-    const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
-    const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
-    return key ? `${key}  commands` : "commands";
-  }
-
   render(cx) {
     this.followFocus(cx);
     const t = theme();
@@ -125,19 +114,16 @@ export default class WorkspaceStatus extends View {
     const list = agents();
     this.updateDockBadge(list);
     this.completions?.update(list, cx);
-    const needs = list.filter(a => a.status === "blocked").length;
-    const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
-    return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
-      .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
+    const machine = space?.machine ?? "This computer";
+    return h_flex().size_full().min_w(0).px(8).gap(12).items_center().text_size(11.8).text_color(t.muted)
+      .child(h_flex().id("status-machine").min_w(0).max_w(170).gap(6).items_center().tooltip(machine)
+        .child(svg(`mods/workspace-chrome/${space?.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
+        .child(div().min_w(0).truncate().child(machine)))
       .when(Boolean(usage), el => el.child(usage))
-      .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
-        .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
+      .child(div().flex_1().min_w(0))
       .when(Boolean(this.totals), el => el.child(h_flex().id("workspace-git-diff").gap(6).items_center().flex_none()
         .tooltip(`Added and deleted lines vs. HEAD in ${this.target.cwd} (tracked files)`)
         .child(div().text_color(t.ansi2).child(`+${this.totals.add}`))
-        .child(div().text_color(t.ansi1).child(`-${this.totals.del}`))))
-      .child(div().flex_1())
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
+        .child(div().text_color(t.ansi1).child(`-${this.totals.del}`))));
   }
 }

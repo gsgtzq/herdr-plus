@@ -17,7 +17,7 @@ export function projectAgents(agents, terminals, focused) {
         all.push({
           address: t.address, space: owner.space, space_name: owner.space_name, program: t.program,
           title: t.name || t.template || t.program?.name || t.address,
-          status: t.status === "error" ? "blocked" : t.status || "idle",
+          status: t.status === "error" ? "blocked" : t.status === "done" ? "idle" : t.status || "idle",
           focused: t.address === focused,
         });
         break;
@@ -28,7 +28,7 @@ export function projectAgents(agents, terminals, focused) {
   return all;
 }
 
-const rank = { idle: 0, done: 1, working: 2, blocked: 3 };
+const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const strongest = (a, b) => (rank[b] ?? 0) > (rank[a] ?? 0) ? b : a;
 
 export function projectGroups(spaces, parents, agents) {

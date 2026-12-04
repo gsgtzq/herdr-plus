@@ -2,9 +2,9 @@
 
 **See what’s running, what changed, and how busy the machine is.**
 
-A community layout for [Herdr Desktop](https://herdr.dev/). It keeps the default layout familiar and adds workspace, agent, and status bar features.
+A community layout for [Herdr Desktop](https://herdr.dev/). It builds on Herdr’s native Sheet layout, where the active tab, pane header, terminal and side panel share one surface. Plus adds worktree and agent tools and keeps a dedicated machine and Git status bar.
 
-![Herdr Plus showing expanded worktrees, agent badges, CPU history, memory usage, and Git line counts](preview.png)
+![Herdr Plus layout preview with connected tabs and terminal panes, the Changes panel, and the Plus sidebar and status bar](preview.png)
 
 | | What you get |
 |---|---|
@@ -18,15 +18,17 @@ A community layout for [Herdr Desktop](https://herdr.dev/). It keeps the default
 | **macOS Dock badge** | Counts blocked or finished agents you haven't viewed. Focus each agent’s terminal to clear its alert without clearing the others. |
 | **Completion notifications** | Desktop alerts show the agent name and a plain-text excerpt from its final output. Click the alert to open Herdr at that agent, including agents on remote machines. |
 
+Under **Settings → Look**, change pane gaps, choose whether the sidebar button folds or hides the sidebar, switch Space marks between color and letter, or choose whether agent helpers start folded.
+
 ## Feature close-ups
 
 ![Atlas contains the Planner agent and a Checkout worktree with two separate agent rows. Studio is a separate project.](screenshots/agents-by-project.png)
 
 *Grouped by project: expand Atlas and its Checkout worktree to see each agent and its status.*
 
-![Folded Spaces sidebar showing one row per project](screenshots/folded-worktrees.png)
+![Folded Spaces sidebar with dirty and blocked badges on the Atlas project](screenshots/folded-worktrees.png)
 
-*Folded Spaces: a project row summarizes uncommitted changes and agent attention across its worktrees.*
+*Folded Spaces: Atlas shows the dirty checkout and the agent that needs attention, even though its worktree row is hidden.*
 
 ![Status bar showing CPU history, memory usage, and Git additions and deletions](screenshots/status-bar.png)
 
@@ -34,7 +36,7 @@ A community layout for [Herdr Desktop](https://herdr.dev/). It keeps the default
 
 ## Install
 
-Requires Git and Herdr Desktop (tested with **0.1.16**). Launch Herdr once before installing.
+Requires Git and Herdr Desktop **0.1.20 or later**. Launch Herdr once before installing. Older Herdr releases can use [the last pre-Sheet version](https://github.com/gsgtzq/herdr-plus/tree/620f1bae63283c40392116c0c594114d3daa97bf).
 
 ### Ask your agent
 

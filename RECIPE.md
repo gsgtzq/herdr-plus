@@ -1,16 +1,18 @@
 # Herdr Plus
 
-The stock Herdr workspace with foldable worktrees, change and agent badges in Spaces, and Git line counts in the bottom bar.
+Herdr’s Sheet layout with foldable worktrees, change and agent badges in Spaces, and Git line counts in the bottom bar.
 
 ![Herdr Plus](preview.png)
 
 ## What you see
 
-The 268 px sidebar has the normal Herdr chrome, Spaces above Agents, and the normal footer. Top-level avatars align in one column; a chevron sits to their left only for projects with nested worktrees. Nested rows are 28 px high with an indented branch icon; parent rows are 30 px. Git details and badges sit at the right edge. On the right, the normal tabs, terminal panes, Files and Changes panels sit above a 28 px status bar. Added and deleted line counts use the theme’s green and red, just after the agent count. Both mods follow the active Herdr theme.
+The 268 px sidebar uses Herdr’s Sheet chrome, with Spaces above Agents and a compact machine/settings footer. Top-level space marks align in one column; projects with worktrees have a fold chevron. Worktree rows are 28 px high, with an indented branch icon, and parent rows are 30 px. Git details and badges sit at the right edge. The active tab joins the rounded terminal surface, and the Files or Changes panel shares that surface when open. A separate 28 px Plus status bar shows machine usage on the left and added/deleted lines on the right.
 When the sidebar is narrow, Spaces and Agents use the same centered numbered rows. Worktree chevrons sit on the left; status and Git changes stay on the right. Hover for the name, or use the button below the Agents list to expand the sidebar.
 The machine name is followed by a compact CPU bar history and memory progress bar, each with its current percentage.
 
 ## How it behaves
+
+- Settings → Look exposes pane gaps, sidebar fold-or-hide, Space marks (color or letter), and the default visibility of agent helpers. A Space’s color can also be changed from its own menu.
 
 - The chevron hides or reveals only its worktree rows and remembers the choice. Selecting a row, reordering by dragging, and opening the context menu still work. If a hidden worktree is active, the parent row is highlighted.
 - A Git Space’s context menu separates **New branch and worktree…** (pick a local or fetched remote base, then name the new branch) from **Checkout existing branch…** (pick a local branch, no new branch name). Both open a new Space on the same machine. Use **Open worktree** if the branch already has a checkout. The stock `+` menu is unchanged.
@@ -24,7 +26,7 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 
 ## Built from
 
-- `layouts/herdr-plus.json` clones the shipped `main` tree, replacing the `spaces`, `agents`, and `status` blocks. It uses the shipped `workspace-chrome`, `tabs`, `pane`, `files`, and `changes` mods; its settings thumbnail is `layouts/herdr-plus.svg`.
+- `layouts/herdr-plus.json` is based on the Herdr Desktop 0.1.20 `main` tree. Use shipped `sheet-side` for the sidebar chrome, `sheet-tabs` for tabs, `sheet-pane` for pane headers, and bare `files` and `changes` in the sheet. Replace the two list blocks with the Plus mods and put a Plus `status` block below the sheet. Keep the native layout options and the IDs that the tabs and options target. Its settings thumbnail is `layouts/herdr-plus.svg`.
 - `mods/spaces-agent-status` groups spaces by machine and Git common directory, uses `agents()` for live status, and stores fold state locally. It reuses the shipped branch, chevron, and spinner assets. Git metadata comes from read-only `exec("git", …)` calls where each checkout lives; `watchFolder()` refreshes local data. The inherited sidebar uses `hc` to list and manage machines.
 - `mods/agents-plus` uses the worktree parent IDs published by Spaces, so the project view follows the same tree without extra Git commands. It keeps pinned agents in their workspace, focuses pane-backed agents on click, and peeks at sub-agents without panes.
 - `mods/space-menu-plus` routes both actions to `mods/worktree-from-branch`. The picker reads refs on the target machine without fetching, then runs `git worktree add` with `-b` only when creating a new branch. Both modes honor `worktrees.directory`.
@@ -51,3 +53,4 @@ The machine name is followed by a compact CPU bar history and memory progress ba
 6. Open agents in a project and two splits of a worktree. Project mode shows one row per agent, folds the project or worktree independently, and switches back to the other Agents views.
 7. Finish two agent turns in different tabs. Each system notification should name its agent and show a single-line plain-text excerpt. Clicking each notification should raise Herdr and select only that agent, regardless of the current tab.
 8. Collapse the sidebar. Two-digit Space and Agent numbers stay centered, a dirty working Space shows both marks inside its row, and worktree folding and the sidebar expand button still work.
+9. Verify the active tab and pane header meet the terminal surface. Open Files and Changes, toggle Pane gaps, and check that Sidebar button, Space marks, and Helpers each respond to their setting.

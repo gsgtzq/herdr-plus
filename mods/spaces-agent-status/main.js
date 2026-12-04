@@ -5,9 +5,9 @@
 // grouped by machine. Rows show git details, uncommitted changes, and agent status.
 // Click to switch, right-click for its menu, drag to reorder.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, keys, layoutOptions } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -18,8 +18,6 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -50,9 +48,30 @@ async function both(a, b) {
   return done.map((d) => d.value);
 }
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+const DEFAULT_COLOR = PALETTE[0];
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const markFill = (t, color) => HEX_COLOR.test(color) ? color : t[color] ?? t[DEFAULT_COLOR];
+
+// The whole leading emoji, including flags, skin tones, and joined glyphs.
+const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
+const firstLetter = name => String.fromCodePoint(name.codePointAt(0) ?? 63).toUpperCase();
+const linear = byte => {
+  const c = byte / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+function letterMark(name, emoji, fill) {
+  const rgb = Number.parseInt(fill.slice(1), 16);
+  const luminance = 0.2126 * linear(rgb >> 16) + 0.7152 * linear((rgb >> 8) & 255) + 0.0722 * linear(rgb & 255);
+  return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center()
+    .text_size(10.5).font_bold().text_color(luminance > 0.18 ? "#111111" : "#ffffff")
+    .child(emoji ?? firstLetter(name));
+}
+
+const MAC_MODIFIERS = { cmd: "⌘", super: "⌘", win: "⌘", secondary: "⌘", ctrl: "⌃", alt: "⌥", shift: "⇧", fn: "Fn" };
+const formatMacShortcut = keys => keys.replace(/\b(cmd|super|win|secondary|ctrl|alt|shift|fn)-/g, (_match, mod) => MAC_MODIFIERS[mod])
+  .replace(/[a-z](?=\s|$)/g, (key, i, binding) => /[a-z]/i.test(binding[i - 1] ?? "") ? key : key.toUpperCase());
 
 // Herdr's built-in space/tab summary ranks done above working. Use the
 // individual agent reports so a finished peer cannot mask ongoing work.
@@ -106,6 +125,7 @@ export default class Spaces extends View {
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
+    this.machinesLoaded = false;
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -181,7 +201,13 @@ export default class Spaces extends View {
 
   refreshMachines(cx) {
     cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        if (r.code === 0) {
+          this.machines = (JSON.parse(r.stdout).machines ?? []).filter(m => !m.temporary);
+          this.machinesLoaded = true;
+        }
+      } catch {}
       cx.notify();
     });
   }
@@ -315,7 +341,7 @@ export default class Spaces extends View {
 
   menu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "space-menu-plus", kind: "popup", width: 236, height: 260, props: { space: w.id } });
+    openOverlay({ mod: "space-menu-plus", kind: "popup", width: 236, height: 284, props: { space: w.id } });
   }
 
   orderingDue(now) {
@@ -324,8 +350,8 @@ export default class Spaces extends View {
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(sp) {
+    const ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
@@ -380,10 +406,10 @@ export default class Spaces extends View {
   }
 
   // Folding changes only the visible rows, never the spaces or their order.
-  visibleRows(statuses) {
+  visibleRows(sp, statuses) {
     const hidden = new Set();
     const rows = [];
-    for (const r of this.ordered()) {
+    for (const r of this.ordered(sp)) {
       if (r.tree && hidden.has(r.g.repo)) continue;
       let active = r.w.active;
       let dirty = r.g?.dirty === true;
@@ -403,18 +429,23 @@ export default class Spaces extends View {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed, statuses) {
-    const rows = this.visibleRows(statuses);
-    const draw = (r) => collapsed ? this.compact(r, t) : this.row(r, t);
+  grouped(t, collapsed, { sp, ms, colors, letters, shortcut }) {
+    const rows = this.visibleRows(sp, spaceStatuses(agents()));
+    const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
+    const draw = r => {
+      const fill = markFill(t, colors[r.w.id]);
+      return collapsed ? this.compact(r, t, fill, letters, shortcut(`space.select:${r.i + 1}`))
+        : this.row(r, t, fill, letters, fromIndex, sp);
+    };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
-      const layout = machines().find(k => k.name === m)?.layout;
+      const layout = ms.find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || sp.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
@@ -490,9 +521,13 @@ export default class Spaces extends View {
   // branch goes when the name already says it (a worktree is named after its branch),
   // and master/main go: nearly every space is on one. When the row is full, it
   // and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t, minTextWidth) {
+  gitTail(g, tree, name, label, t, minTextWidth) {
     const raw = g.branch ?? "detached";
-    const same = (a) => a.toLowerCase() === name.toLowerCase();
+    const fullName = name.toLowerCase(), bareName = label.toLowerCase();
+    const same = (a) => {
+      const text = a.toLowerCase();
+      return text === fullName || text === bareName;
+    };
     const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
@@ -504,7 +539,7 @@ export default class Spaces extends View {
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      .when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
@@ -523,11 +558,15 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11));
   }
 
-  row({ w, i, g, tree, kids, folded, active, status, dirty }, t) {
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+  row({ w, i, g, tree, kids, folded, active, status, dirty }, t, fill, letters, fromIndex, sp) {
+    const emoji = EMOJI.exec(w.name)?.[0];
+    const label = emoji ? w.name.slice(emoji.length).trimStart() : w.name;
+    const branch = () => svg("mods/workspace-chrome/branch.svg").size(13).flex_none();
+    const mark = letters ? letterMark(w.name, emoji, fill) : tree ? branch().text_color(fill)
+      : h_flex().relative().w(15).flex_none().items_center().justify_center()
+        .when(Boolean(emoji), el => el.child(div().text_size(13).child(emoji)))
+        .child(div().size(emoji ? 5 : 9).rounded(3).bg(fill)
+          .when(Boolean(emoji), el => el.absolute().right(-2).bottom(0)));
     // Both badges must fit even at the narrowest expanded sidebar width.
     const minTextWidth = status && dirty ? 12 : status || dirty || kids ? SIDE_MIN / 2 : SIDE_MIN;
     return v_flex()
@@ -537,7 +576,7 @@ export default class Spaces extends View {
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
-      .rounded(8)
+      .rounded(7)
       .when(active, (el) => el.bg(t.selected))
       .when(!active, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
@@ -550,10 +589,11 @@ export default class Spaces extends View {
         this.pressed = w.id;
         this.over = w.id;
       })
-      .on_mouse_move((_e, cx) => {
-        const source = spaces().find(s => s.id === this.pressed);
+      .on_mouse_move((e, cx) => {
+        if (this.pressed === null || e.pressed_button !== "left") return;
+        const source = sp.find(s => s.id === this.pressed);
         const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
-        if (this.pressed !== null && this.over !== over) {
+        if (this.over !== over) {
           this.over = over;
           cx.notify();
         }
@@ -575,17 +615,19 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .pl(tree ? 22 : 12)
-          .when(Boolean(tree), el => el.child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
-          .child(div().flex_initial().min_w(minTextWidth).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t, minTextWidth) : div().flex_1())
+          .pl(tree ? 22 : kids ? 12 : 0)
+          .child(mark)
+          .child(div().flex_initial().min_w(minTextWidth).truncate().text_color(active ? t.foreground : t.muted)
+            .child((tree && !letters ? w.name : label) || w.name))
+          .child(g ? this.gitTail(g, tree, w.name, label, t, minTextWidth) : div().flex_1())
           .when(Boolean(status) || dirty, el => el.child(rowBadges(w.id, status, dirty, t))),
       )
+      .when(tree && letters, el => el.child(branch().absolute().left(12).top(8).text_color(t.dim)))
       .when(Boolean(kids), el => el.child(this.worktreeToggle(w, g.repo, folded, t).absolute().left(2).top(4)));
   }
 
-  compact({ w, i, g, kids, folded, active, status, dirty }, t) {
+  compact({ w, i, g, kids, folded, active, status, dirty }, t, fill, letters, shortcut) {
+    const number = String(i + 1);
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .w(RAIL_CELL)
@@ -595,53 +637,113 @@ export default class Spaces extends View {
       .when(active, el => el.bg(t.selected).font_semibold())
       .when(!active, el => el.hover(s => s.bg(t.hover)))
       .cursor_pointer()
-      .tooltip(w.name)
+      .tooltip(`${w.name} · Space ${number}${shortcut ? ` (${shortcut})` : ""}`)
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
       .child((kids ? this.worktreeToggle(w, g.repo, folded, t).h(24) : div()).w(12).flex_none())
-      .child(div().flex_1().min_w(0).text_center().whitespace_nowrap().text_size(i < 99 ? 12 : 9)
-        .text_color(active ? t.foreground : t.muted).child(String(i + 1)))
+      .child(h_flex().flex_1().min_w(0).items_center().justify_center()
+        .child(letters ? letterMark(w.name, EMOJI.exec(w.name)?.[0], fill)
+          : div().whitespace_nowrap().text_size(i < 99 ? 12 : 9).text_color(fill).child(number)))
       .child(v_flex().w(12).flex_none().gap(2).items_center().justify_center()
         .when(Boolean(status), el => el.child(statusBadge(w.id, status, t, 12)))
         .when(dirty, el => el.child(div().id(`space-git-${w.id}`).size(5).rounded(1).bg(t.ansi3)
           .tooltip("Uncommitted Git changes")))));
   }
 
+  spaceColors(sp, ms) {
+    let colors = shared("space.colors") ?? {};
+    let changed = false;
+    const writable = () => {
+      if (!changed) colors = { ...colors };
+      changed = true;
+    };
+    // An absent space may belong to a machine whose layout is not available yet.
+    if (sp.length && ms.length && this.machinesLoaded && ms.every(m => m.layout === "ready")
+      && this.machines.every(m => m.state === "connected" && ms.some(slot => slot.name === m.name))
+      && !Object.keys(this.reconnecting).length) {
+      const ids = new Set(sp.map(s => s.id));
+      for (const id of Object.keys(colors)) {
+        if (ids.has(id)) continue;
+        writable();
+        delete colors[id];
+      }
+    }
+    let counts;
+    for (const s of sp) {
+      if (colors[s.id] || s.name === "~") continue;
+      if (!counts) {
+        counts = new Map();
+        for (const color of Object.values(colors)) counts.set(color, (counts.get(color) ?? 0) + 1);
+      }
+      let color = DEFAULT_COLOR;
+      for (const token of PALETTE) if ((counts.get(token) ?? 0) < (counts.get(color) ?? 0)) color = token;
+      writable();
+      colors[s.id] = color;
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+    if (changed) setShared("space.colors", colors);
+    return colors;
+  }
+
+  search(t, width, hint) {
+    return h_flex().id("space-search").h(28).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
+      .bg(t.hover).text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("app.palette"))
+      .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
+      .when(Boolean(hint) && width >= 210, el => el.child(div().flex_none().text_size(11).child(hint)));
+  }
+
+  cancelDrag(cx) {
+    if (this.pressed === null) return;
+    this.pressed = this.over = null;
+    cx.notify();
+  }
+
   render() {
     const t = theme();
-    const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-    const sp = spaces();
-    const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-    for (const p of sp) {
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
-    }
-    if (changed) setShared("space.colors", kept);
-    const list = this.grouped(t, collapsed, spaceStatuses(agents()));
+    const width = find(layout(), "sidebar")?.size?.px ?? 268;
+    const collapsed = width < 160;
+    const win = window();
+    const mac = win?.platform === "macos";
+    const showSearch = mac && !collapsed && !win.fullscreen;
+    const bindings = collapsed || showSearch ? keys() : null;
+    const shortcut = action => {
+      const key = bindings?.find(k => k.section === "global" && k.action === action)?.keys;
+      return key && mac ? formatMacShortcut(key) : key;
+    };
+    const sp = spaces(), ms = machines();
+    const colors = this.spaceColors(sp, ms);
+    const letters = layoutOptions().space_marks === "letter";
+    const list = this.grouped(t, collapsed, { sp, ms, colors, letters, shortcut });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
-    if (active !== this.revealed || this.activeAt !== this.revealedAt) {
+    if (active !== this.revealed || this.activeAt !== this.revealedAt || collapsed !== this.collapsed) {
       this.revealed = active;
       this.revealedAt = this.activeAt;
+      this.collapsed = collapsed;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .when(collapsed, el => el.tooltip("New space"))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(collapsed ? 4 : 14)
-        .overflow_y_scrollbar().mode(collapsed ? "scrolling" : "always").track_scroll(this.scroll)
-        // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
+    return v_flex().size_full().min_h(0).text_size(13)
+      .on_window_mouse_move((e, cx) => { if (e.pressed_button !== "left") this.cancelDrag(cx); })
+      .on_window_mouse_up("left", ({ local_position: p, bounds }, cx) => {
+        // Releases inside this block bubble through the row first so it can finish the drop.
+        if (p && bounds && (p.x < 0 || p.y < 0 || p.x >= bounds.width || p.y >= bounds.height)) this.cancelDrag(cx);
+      })
+      .on_mouse_up("left", (_e, cx) => this.cancelDrag(cx))
+      .when(showSearch, el => el.child(h_flex().flex_none().px(8).child(this.search(t, width, shortcut("app.palette")))))
+      .child(h_flex().h(30).flex_none().mt(1).mx(collapsed ? 0 : 8).px(collapsed ? 0 : 8)
+        .items_center().text_size(11.5).font_medium().text_color(t.dim)
+        .when(collapsed, el => el.justify_center())
+        .when(!collapsed, el => el.justify_between().child("Spaces"))
+        .child(h_flex().id("space-new").size(26).flex_none().items_center().justify_center().rounded(7)
+          .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip("New space")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("space.new"))
+          .child(svg("mods/workspace-chrome/plus.svg").size(15).flex_none())))
+      .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 0 : 8)
+        .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
+        // A layout resize can push the active space out of view.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(list));
   }
 }

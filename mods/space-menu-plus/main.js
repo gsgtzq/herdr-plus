@@ -5,7 +5,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, exec, checking } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, spaces, panes, exec, checking, shared, setShared } from "herdr";
+
+const PALETTE = [
+  ["ansi6", "Cyan"], ["ansi3", "Yellow"], ["ansi4", "Blue"],
+  ["ansi5", "Magenta"], ["ansi2", "Green"], ["ansi1", "Red"],
+];
+const DEFAULT_COLOR = PALETTE[0][0];
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -30,13 +36,17 @@ function items(id, git) {
       ["Open worktree", "worktree", { space: id, action: "open" }],
     ] : []),
     ...(git === "linked" ? [["Remove worktree", "worktree", { space: id, action: "remove" }]] : []),
+    ["Color", "color"],
     ["Close", "space.close", { id }],
   ];
 }
 
+const itemId = ([, command, args]) => args?.action ?? command;
+const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+
 function menuIcon(command) {
-  const name = command === "space.close" ? "x" : command === "space.rename" ? "square-pen" : "git-branch";
-  return `mods/workspace-chrome/${name}.svg`;
+  return icon(command === "space.close" ? "x" : command === "space.rename" ? "square-pen"
+    : command === "color" ? "circle-check" : "git-branch", 14);
 }
 
 // The key bound to a command, for the hint on the right.
@@ -47,7 +57,9 @@ function shortcut(name) {
 
 export default class Menu extends View {
   init(_props, cx) {
-    this.at = 0;
+    this.active = "space.rename";
+    this.colors = false;
+    this.colorAt = -1;
     this.git = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -61,9 +73,13 @@ export default class Menu extends View {
       });
   }
 
-  choose(i) {
-    const it = items(props()?.space, this.git)[i];
-    if (!it) return;
+  choose(it) {
+    if (it[1] === "color") {
+      this.active = "color";
+      this.colors = !this.colors;
+      this.colorAt = -1;
+      return;
+    }
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") {
       const p = it[2];
@@ -73,9 +89,28 @@ export default class Menu extends View {
     } else run(it[1], it[2]);
   }
 
-  render(cx) {
+  chooseColor(token) {
+    const { space, overlay } = props();
+    if (spaces().some(s => s.id === space)) setShared("space.colors", { ...(shared("space.colors") ?? {}), [space]: token });
+    closeOverlay(overlay);
+  }
+
+  swatches(t, space) {
+    const selected = shared("space.colors")?.[space] ?? DEFAULT_COLOR;
+    return h_flex().h(33).flex_none().px(6).gap(3).items_center().children(PALETTE.map(([token, name], i) =>
+      h_flex().id(`swatch-${token}`).size(28).items_center().justify_center().rounded(5)
+        .tooltip(name).cursor_pointer().hover(s => s.bg(t.hover))
+        .when(i === this.colorAt, el => el.bg(t.selected))
+        .on_click(() => this.chooseColor(token))
+        .child(h_flex().size(16).items_center().justify_center().rounded(4).bg(t[token])
+          .when(token === selected, el => el.child(icon("check", 11).text_color(t.chrome))))));
+  }
+
+  render() {
     const t = theme();
-    const list = items(props()?.space, this.git);
+    const { space, overlay } = props() ?? {};
+    const list = items(space, this.git);
+    const at = list.findIndex(it => itemId(it) === this.active);
     return v_flex()
       .id("menu")
       .track_focus(this.handle)
@@ -85,33 +120,37 @@ export default class Menu extends View {
       .bg(t.popover)
       .text_size(12.8)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(this.at);
-        else if (e.key === "escape") closeOverlay(props().overlay);
-        else return;
+        if (e.key === "escape") {
+          if (this.colors) { this.colors = false; this.colorAt = -1; }
+          else closeOverlay(overlay);
+        } else if (e.key === "down" || e.key === "up") {
+          this.colorAt = -1;
+          this.active = itemId(list[(at + (e.key === "down" ? 1 : list.length - 1)) % list.length]);
+        } else if (this.colors && (e.key === "left" || e.key === "right")) {
+          const count = PALETTE.length;
+          this.active = "color";
+          this.colorAt = this.colorAt < 0 ? (e.key === "right" ? 0 : count - 1)
+            : (this.colorAt + (e.key === "right" ? 1 : count - 1)) % count;
+        } else if (e.key === "enter") {
+          if (this.colors && this.colorAt >= 0) this.chooseColor(PALETTE[this.colorAt][0]);
+          else this.choose(list[at]);
+        } else return;
+        cx.stop_propagation();
         cx.notify();
       })
-      .children(
-        list.map((it, i) =>
-          v_flex()
-            .when(it[1] === "space.close", el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-            .child(h_flex()
-            .id(`mi-${i}`)
-            .h(31)
-            .px(8)
-            .gap(9)
-            .rounded(7)
-            .items_center()
-            .justify_between()
-            .text_color(t.foreground)
-            .when(i === this.at, (el) => el.bg(t.selected))
-            .hover((s) => s.bg(t.hover))
-            .on_click(() => this.choose(i))
-            .child(svg(menuIcon(it[1])).size(14).flex_none().text_color(t.muted))
-            .child(div().flex_1().child(it[0]))
-            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1])))),
-        ),
-      );
+      .children(list.map((it, i) => {
+        const command = it[1];
+        const hint = command !== "color" && shortcut(command);
+        return v_flex().flex_none()
+          .when(command === "space.close", el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .child(h_flex().id(`mi-${itemId(it)}`).h(31).px(8).gap(9).rounded(7).items_center()
+            .text_color(t.foreground).when(i === at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+            .on_click((_e, cx) => { this.choose(it); cx.notify(); })
+            .child(menuIcon(command).text_color(t.muted))
+            .child(div().flex_1().truncate().child(it[0]))
+            .when(Boolean(hint), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(hint)))
+            .when(command === "color", el => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim))))
+          .when(command === "color" && this.colors, el => el.child(this.swatches(t, space)));
+      }));
   }
 }
